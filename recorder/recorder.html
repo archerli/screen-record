@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Screen Recorder</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  <div class="container">
+    <!-- Header -->
+    <header>
+      <h1>🎬 Screen Recorder</h1>
+    </header>
+
+    <!-- Setup View -->
+    <div id="setup-view">
+      <div class="card">
+        <h2>Settings</h2>
+
+        <div class="control-group">
+          <div class="label-group">
+            <label for="mic-toggle">Microphone</label>
+            <span class="sub-label">Record your voice</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="mic-toggle">
+            <span class="slider round"></span>
+          </label>
+        </div>
+
+        <div class="control-group">
+          <div class="label-group">
+            <label for="sys-audio-toggle">System Audio</label>
+            <span class="sub-label">Record computer sound</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="sys-audio-toggle" checked>
+            <span class="slider round"></span>
+          </label>
+        </div>
+
+        <div class="control-group">
+          <label for="format-select">Format</label>
+          <select id="format-select">
+            <option value="webm">WebM (Default)</option>
+            <option value="mkv">MKV</option>
+          </select>
+        </div>
+      </div>
+
+      <button id="start-btn" class="btn primary large">
+        <span class="icon">●</span> Start Recording
+      </button>
+      <p class="hint">Select "Entire Screen" to capture System Audio reliably.</p>
+    </div>
+
+    <!-- Recording View -->
+    <div id="recording-view" class="hidden">
+      <div class="recording-status">
+        <div class="pulse-ring"></div>
+        <div class="timer" id="timer">00:00:00</div>
+        <div class="status-text">Recording...</div>
+      </div>
+
+      <div class="controls">
+        <button id="stop-btn" class="btn danger large">
+          <span class="icon">■</span> Stop
+        </button>
+      </div>
+    </div>
+
+    <!-- Review View -->
+    <div id="review-view" class="hidden">
+      <h2>Preview</h2>
+      <div class="video-container">
+        <video id="preview-video" controls></video>
+      </div>
+
+      <div class="action-buttons">
+        <button id="discard-btn" class="btn secondary">Discard</button>
+        <button id="save-btn" class="btn primary">Save Recording</button>
+      </div>
+
+      <button id="new-recording-btn" class="btn text-only">Start New Recording</button>
+    </div>
+  </div>
+  <script src="recorder.js"></script>
+</body>
+
+</html>

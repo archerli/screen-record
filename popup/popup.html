@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Recorder</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Screen Recorder</h1>
+    </header>
+    
+    <div id="settings-view">
+      <div class="control-group">
+        <label for="mic-toggle">Microphone</label>
+        <label class="switch">
+          <input type="checkbox" id="mic-toggle">
+          <span class="slider round"></span>
+        </label>
+      </div>
+      
+      <div class="control-group">
+        <label for="sys-audio-toggle">System Audio</label>
+        <label class="switch">
+          <input type="checkbox" id="sys-audio-toggle" checked>
+          <span class="slider round"></span>
+        </label>
+      </div>
+
+      <div class="control-group">
+        <label for="format-select">Format</label>
+        <select id="format-select">
+          <option value="webm">WebM (Default)</option>
+          <option value="mkv">MKV</option>
+        </select>
+      </div>
+
+      <button id="start-btn" class="btn primary">Start Recording</button>
+    </div>
+
+    <div id="recording-view" class="hidden">
+      <div class="recording-indicator">
+        <div class="red-dot pulse"></div>
+        <span id="timer">00:00</span>
+      </div>
+      <button id="stop-btn" class="btn danger">Stop Recording</button>
+    </div>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

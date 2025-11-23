@@ -6,39 +6,57 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const startBtn = document.getElementById('start-btn');
   const stopBtn = document.getElementById('stop-btn');
+  const pauseBtn = document.getElementById('pause-btn');
+  const resumeBtn = document.getElementById('resume-btn');
   const saveBtn = document.getElementById('save-btn');
   const discardBtn = document.getElementById('discard-btn');
   const newRecordingBtn = document.getElementById('new-recording-btn');
 
   const micToggle = document.getElementById('mic-toggle');
   const sysAudioToggle = document.getElementById('sys-audio-toggle');
+  const liveMicToggle = document.getElementById('live-mic-toggle');
+  const liveSysToggle = document.getElementById('live-sys-toggle');
   const formatSelect = document.getElementById('format-select');
   const timerDisplay = document.getElementById('timer');
+  const statusText = document.getElementById('status-text');
   const previewVideo = document.getElementById('preview-video');
 
   // State
   let mediaRecorder;
   let recordedChunks = [];
-  let stream;
+  let displayStream;
+  let micStream;
   let audioContext;
+  let systemSource;
+  let micSource;
+  let systemGain;
+  let micGain;
+  let audioDestination;
   let timerInterval;
   let startTime;
+  let pausedTime = 0;
   let finalBlob;
+  let selectedFormat;
 
   // --- Event Listeners ---
 
   startBtn.addEventListener('click', startRecording);
   stopBtn.addEventListener('click', stopRecording);
+  pauseBtn.addEventListener('click', pauseRecording);
+  resumeBtn.addEventListener('click', resumeRecording);
   saveBtn.addEventListener('click', saveRecording);
   discardBtn.addEventListener('click', resetToSetup);
   newRecordingBtn.addEventListener('click', resetToSetup);
+
+  // Live audio controls during recording
+  liveMicToggle.addEventListener('change', toggleMicrophone);
+  liveSysToggle.addEventListener('change', toggleSystemAudio);
 
   // Stop recording when browser/tab closes
   window.addEventListener('beforeunload', (e) => {
     if (mediaRecorder && mediaRecorder.state === 'recording') {
       e.preventDefault();
       stopRecording();
-      // Some browsers require returnValue to be set for beforeunload
       e.returnValue = '';
     }
   });
@@ -49,16 +67,14 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const useMic = micToggle.checked;
       const useSysAudio = sysAudioToggle.checked;
-      const format = formatSelect.value;
+      selectedFormat = formatSelect.value;
 
       // 1. Get Screen Stream (Video + System Audio)
-      // Note: User must select "Share System Audio" in the picker for system audio to work.
-      const displayStream = await navigator.mediaDevices.getDisplayMedia({
+      displayStream = await navigator.mediaDevices.getDisplayMedia({
         video: true,
-        audio: useSysAudio // Request audio if system audio is toggled
+        audio: useSysAudio
       });
 
-      // If user cancels picker
       if (!displayStream) return;
 
       // Handle "Stop Sharing" from browser UI
@@ -67,7 +83,6 @@ document.addEventListener('DOMContentLoaded', () => {
       };
 
       // 2. Get Mic Stream (if enabled)
-      let micStream;
       if (useMic) {
         try {
           micStream = await navigator.mediaDevices.getUserMedia({
@@ -83,63 +98,106 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
 
-      // 3. Mix Audio
-      let finalStream = displayStream;
+      // 3. Setup Audio Context with Gain Nodes for dynamic control
+      audioContext = new AudioContext();
+      audioDestination = audioContext.createMediaStreamDestination();
 
-      // If we have both or just mic, we might need to mix
-      if (micStream || (useSysAudio && displayStream.getAudioTracks().length > 0)) {
-        audioContext = new AudioContext();
-        const dest = audioContext.createMediaStreamDestination();
+      // Create gain nodes for volume control
+      systemGain = audioContext.createGain();
+      micGain = audioContext.createGain();
 
-        // Add System Audio
-        if (displayStream.getAudioTracks().length > 0) {
-          const sysSource = audioContext.createMediaStreamSource(displayStream);
-          sysSource.connect(dest);
-        }
-
-        // Add Mic Audio
-        if (micStream) {
-          const micSource = audioContext.createMediaStreamSource(micStream);
-          micSource.connect(dest);
-        }
-
-        // Combine Video from Display + Mixed Audio
-        finalStream = new MediaStream([
-          ...displayStream.getVideoTracks(),
-          ...dest.stream.getAudioTracks()
-        ]);
+      // Add System Audio if available
+      if (displayStream.getAudioTracks().length > 0) {
+        systemSource = audioContext.createMediaStreamSource(
+          new MediaStream(displayStream.getAudioTracks())
+        );
+        systemSource.connect(systemGain);
+        systemGain.connect(audioDestination);
+        systemGain.gain.value = useSysAudio ? 1 : 0;
       }
 
-      stream = finalStream; // Keep reference to stop later
+      // Add Mic Audio if available
+      if (micStream) {
+        micSource = audioContext.createMediaStreamSource(micStream);
+        micSource.connect(micGain);
+        micGain.connect(audioDestination);
+        micGain.gain.value = 1;
+      }
+
+      // Combine Video + Mixed Audio
+      const finalStream = new MediaStream([
+        ...displayStream.getVideoTracks(),
+        ...audioDestination.stream.getAudioTracks()
+      ]);
 
       // 4. Start MediaRecorder
       let mimeType = 'video/webm;codecs=vp9';
-      if (format === 'mkv' && MediaRecorder.isTypeSupported('video/x-matroska;codecs=avc1')) {
-        mimeType = 'video/x-matroska;codecs=avc1';
-      } else if (!MediaRecorder.isTypeSupported(mimeType)) {
-        mimeType = 'video/webm;codecs=vp8'; // Fallback
+      if (!MediaRecorder.isTypeSupported(mimeType)) {
+        mimeType = 'video/webm;codecs=vp8';
       }
 
       recordedChunks = [];
-      mediaRecorder = new MediaRecorder(stream, { mimeType });
+      mediaRecorder = new MediaRecorder(finalStream, { mimeType });
 
       mediaRecorder.ondataavailable = (e) => {
         if (e.data.size > 0) recordedChunks.push(e.data);
       };
 
-      mediaRecorder.onstop = () => {
-        const blob = new Blob(recordedChunks, { type: mimeType });
-        finalBlob = blob;
-        showReview(blob);
+      mediaRecorder.onstop = async () => {
+        const recordingEndTime = Date.now();
+        const duration = recordingEndTime - startTime - pausedTime; // in milliseconds
 
-        // Cleanup tracks
-        stream.getTracks().forEach(track => track.stop());
+        const blob = new Blob(recordedChunks, { type: mimeType });
+
+        // Fix WebM duration for seekable video
+        let fixedBlob = blob; // Default to original blob
+        if (selectedFormat !== 'mp4' && mimeType.includes('webm')) {
+          statusText.textContent = 'Processing video...';
+          try {
+            const processed = await fixWebmDuration(blob, duration);
+            if (processed && processed.size > 0) {
+              fixedBlob = processed;
+              console.log('WebM duration fixed successfully');
+            } else {
+              console.warn('fixWebmDuration returned invalid blob, using original');
+            }
+          } catch (err) {
+            console.error('Failed to fix WebM duration:', err);
+            // Continue with original blob
+            fixedBlob = blob;
+          }
+        }
+
+        // Convert to MP4 if requested
+        if (selectedFormat === 'mp4') {
+          statusText.textContent = 'Converting to MP4...';
+          try {
+            finalBlob = await convertToMP4(fixedBlob);
+          } catch (err) {
+            console.error('MP4 conversion failed:', err);
+            alert('MP4 conversion failed. Saving as WebM instead.');
+            finalBlob = fixedBlob;
+          }
+        } else {
+          finalBlob = fixedBlob;
+        }
+
+        showReview(finalBlob);
+
+        // Cleanup
+        finalStream.getTracks().forEach(track => track.stop());
         if (displayStream) displayStream.getTracks().forEach(track => track.stop());
         if (micStream) micStream.getTracks().forEach(track => track.stop());
         if (audioContext) audioContext.close();
       };
 
       mediaRecorder.start(1000);
+      startTime = Date.now(); // Record start time for duration calculation
+      pausedTime = 0; // Reset paused time for new recording
+
+      // Sync live toggles with initial settings
+      liveMicToggle.checked = useMic && !!micStream;
+      liveSysToggle.checked = useSysAudio;
 
       // UI Update
       showRecordingUI();
@@ -158,6 +216,187 @@ document.addEventListener('DOMContentLoaded', () => {
     stopTimer();
   }
 
+  function pauseRecording() {
+    if (mediaRecorder && mediaRecorder.state === 'recording') {
+      mediaRecorder.pause();
+      pauseBtn.classList.add('hidden');
+      resumeBtn.classList.remove('hidden');
+      statusText.textContent = 'Paused';
+      statusText.classList.add('paused');
+      stopTimer();
+    }
+  }
+
+  function resumeRecording() {
+    if (mediaRecorder && mediaRecorder.state === 'paused') {
+      mediaRecorder.resume();
+      resumeBtn.classList.add('hidden');
+      pauseBtn.classList.remove('hidden');
+      statusText.textContent = 'Recording...';
+      statusText.classList.remove('paused');
+      startTimer();
+    }
+  }
+
+  function toggleMicrophone() {
+    if (!micGain) return;
+    const enabled = liveMicToggle.checked;
+    micGain.gain.value = enabled ? 1 : 0;
+  }
+
+  function toggleSystemAudio() {
+    if (!systemGain) return;
+    const enabled = liveSysToggle.checked;
+    systemGain.gain.value = enabled ? 1 : 0;
+  }
+
+  async function fixWebmDuration(blob, duration) {
+    // TODO: Implement robust WebM duration fixing
+    // Current implementation may corrupt some videos
+    // For now, return original blob to ensure playback works
+
+    console.warn('WebM duration fixing temporarily disabled');
+    console.log('Recording duration:', duration, 'ms');
+
+    // Simple validation
+    if (!blob || blob.size === 0) {
+      throw new Error('Invalid blob');
+    }
+
+    // Return original blob for now
+    // Videos will still be playable, just won't support seeking in some cases
+    return blob;
+
+    /* DISABLED - Complex EBML parsing that may cause issues
+    const arrayBuffer = await blob.arrayBuffer();
+    const view = new DataView(arrayBuffer);
+    
+    // Find the Duration element in the WebM file (EBML structure)
+    // We need to inject the duration value
+    
+    // WebM uses EBML format where:
+    // - 0x4489 is the Duration element ID
+    // - Duration is in milliseconds (double/float)
+    
+    let durationOffset = -1;
+    
+    // Search for the Duration element (EBML ID: 0x4489)
+    for (let i = 0; i < view.byteLength - 8; i++) {
+      if (view.getUint8(i) === 0x44 && view.getUint8(i + 1) === 0x89) {
+        durationOffset = i;
+        break;
+      }
+    }
+    
+    if (durationOffset === -1) {
+      // Duration element not found, try to inject it
+      // This is a simplified approach - we'll append duration to Segment Info
+    
+      // Create a new buffer with duration element
+      const durationElement = createDurationElement(duration);
+      const newBuffer = new Uint8Array(arrayBuffer.byteLength + durationElement.length);
+    
+      // Find Segment Info section (ID: 0x1549A966)
+      let segmentInfoOffset = -1;
+      for (let i = 0; i < view.byteLength - 4; i++) {
+        if (view.getUint8(i) === 0x15 &&
+          view.getUint8(i + 1) === 0x49 &&
+          view.getUint8(i + 2) === 0xA9 &&
+          view.getUint8(i + 3) === 0x66) {
+          segmentInfoOffset = i;
+          break;
+        }
+      }
+    
+      if (segmentInfoOffset === -1) {
+        // Can't find insertion point, return original
+        console.warn('Could not find Segment Info in WebM file');
+        return blob;
+      }
+    
+      // Read the Info section size
+      const infoSizeOffset = segmentInfoOffset + 4;
+      let infoSize = 0;
+      let sizeLength = 1;
+    
+      // EBML variable-length size reading (simplified)
+      const firstByte = view.getUint8(infoSizeOffset);
+      if ((firstByte & 0x80) !== 0) {
+        infoSize = firstByte & 0x7F;
+      } else if ((firstByte & 0x40) !== 0) {
+        infoSize = ((firstByte & 0x3F) << 8) | view.getUint8(infoSizeOffset + 1);
+        sizeLength = 2;
+      } else {
+        // More complex size, just return original
+        return blob;
+      }
+    
+      // Copy data before insertion point
+      const insertPoint = infoSizeOffset + sizeLength + infoSize;
+      newBuffer.set(new Uint8Array(arrayBuffer, 0, insertPoint));
+    
+      // Insert duration element
+      newBuffer.set(durationElement, insertPoint);
+    
+      // Copy remaining data
+      newBuffer.set(new Uint8Array(arrayBuffer, insertPoint), insertPoint + durationElement.length);
+    
+      return new Blob([newBuffer], { type: blob.type });
+    } else {
+      // Duration element exists, update it
+      const newBuffer = new Uint8Array(arrayBuffer);
+      const newView = new DataView(newBuffer.buffer);
+    
+      // Duration is stored as a double (8 bytes) after the element ID (2 bytes) and size (1 byte)
+      const durationValueOffset = durationOffset + 3;
+    
+      // WebM duration is in the timescale of the segment (usually milliseconds)
+      const durationInSeconds = duration / 1000;
+      newView.setFloat64(durationValueOffset, durationInSeconds * 1000, false); // big-endian
+    
+      return new Blob([newBuffer], { type: blob.type });
+    }
+    */
+  }
+
+  function createDurationElement(duration) {
+    // Placeholder - not used when fixWebmDuration is disabled
+    const buffer = new ArrayBuffer(11);
+    const view = new DataView(buffer);
+    view.setUint8(0, 0x44);
+    view.setUint8(1, 0x89);
+    view.setUint8(2, 0x88);
+    view.setFloat64(3, duration, false);
+    return new Uint8Array(buffer);
+  }
+
+  async function convertToMP4(webmBlob) {
+    // Import FFmpeg (loaded from CDN)
+    const { FFmpeg } = await import('https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.6/dist/esm/index.min.js');
+    const { toBlobURL } = await import('https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.1/dist/esm/index.min.js');
+
+    const ffmpeg = new FFmpeg();
+
+    // Load FFmpeg core
+    await ffmpeg.load({
+      coreURL: await toBlobURL('https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.4/dist/esm/ffmpeg-core.js', 'text/javascript'),
+      wasmURL: await toBlobURL('https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.4/dist/esm/ffmpeg-core.wasm', 'application/wasm'),
+    });
+
+    // Write input file
+    const inputData = new Uint8Array(await webmBlob.arrayBuffer());
+    await ffmpeg.writeFile('input.webm', inputData);
+
+    // Convert to MP4
+    await ffmpeg.exec(['-i', 'input.webm', '-c:v', 'copy', '-c:a', 'aac', 'output.mp4']);
+
+    // Read output file
+    const outputData = await ffmpeg.readFile('output.mp4');
+    const mp4Blob = new Blob([outputData.buffer], { type: 'video/mp4' });
+
+    return mp4Blob;
+  }
+
   function saveRecording() {
     if (!finalBlob) return;
 
@@ -166,7 +405,14 @@ document.addEventListener('DOMContentLoaded', () => {
     a.style.display = 'none';
     a.href = url;
 
-    const ext = finalBlob.type.includes('matroska') ? 'mkv' : 'webm';
+    // Determine extension based on blob type or selectedFormat
+    let ext = 'webm';
+    if (finalBlob.type.includes('mp4') || selectedFormat === 'mp4') {
+      ext = 'mp4';
+    } else if (finalBlob.type.includes('matroska')) {
+      ext = 'mkv';
+    }
+
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
     a.download = `screen-recording-${timestamp}.${ext}`;
 

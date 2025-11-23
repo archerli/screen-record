@@ -299,3 +299,23 @@ video {
   gap: 12px;
   width: 100%;
 }
+
+.button-group {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+}
+
+.button-group .btn {
+  flex: 1;
+}
+
+.controls-card {
+  max-width: 500px;
+  margin-bottom: 20px;
+}
+
+#status-text.paused {
+  color: #f59e0b;
+  animation: none;
+}

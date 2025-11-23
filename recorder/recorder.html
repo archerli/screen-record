@@ -46,6 +46,7 @@
           <label for="format-select">Format</label>
           <select id="format-select">
             <option value="webm">WebM (Default)</option>
+            <option value="mp4">MP4 (Requires conversion)</option>
             <option value="mkv">MKV</option>
           </select>
         </div>
@@ -62,13 +63,47 @@
       <div class="recording-status">
         <div class="pulse-ring"></div>
         <div class="timer" id="timer">00:00:00</div>
-        <div class="status-text">Recording...</div>
+        <div class="status-text" id="status-text">Recording...</div>
+      </div>
+
+      <!-- Live Audio Controls -->
+      <div class="card controls-card">
+        <h2>Audio Controls</h2>
+        <div class="control-group">
+          <div class="label-group">
+            <label for="live-mic-toggle">Microphone</label>
+            <span class="sub-label">Toggle during recording</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="live-mic-toggle">
+            <span class="slider round"></span>
+          </label>
+        </div>
+
+        <div class="control-group">
+          <div class="label-group">
+            <label for="live-sys-toggle">System Audio</label>
+            <span class="sub-label">Toggle during recording</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="live-sys-toggle" checked>
+            <span class="slider round"></span>
+          </label>
+        </div>
       </div>
 
       <div class="controls">
-        <button id="stop-btn" class="btn danger large">
-          <span class="icon">■</span> Stop
-        </button>
+        <div class="button-group">
+          <button id="pause-btn" class="btn secondary">
+            <span class="icon">⏸</span> Pause
+          </button>
+          <button id="resume-btn" class="btn primary hidden">
+            <span class="icon">▶</span> Resume
+          </button>
+          <button id="stop-btn" class="btn danger">
+            <span class="icon">■</span> Stop
+          </button>
+        </div>
       </div>
     </div>
 

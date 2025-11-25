@@ -4,6 +4,64 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [2.2.0] - 2025-11-24 🔧 Bug Fixes
+
+### 🐛 Fixed - Critical Issues from Code Review
+
+#### Timer 暂停/恢复计算修复 ✅
+- ✅ **问题**: 暂停后恢复会重置计时器，无法准确显示录制时长
+- ✅ **修复**: 正确累积暂停时间，timer 现在准确显示实际录制时长
+- ✅ **实现**: 添加 `pauseStartTime` 变量追踪，修改 `startTimer()` 逻辑
+
+**技术细节**:
+```javascript
+// pauseRecording 时记录暂停开始时间
+pauseStartTime = Date.now();
+
+// resumeRecording 时累加暂停时长
+pausedTime += Date.now() - pauseStartTime;
+
+// Timer 计算: 总时间 - 暂停时间
+const elapsed = Date.now() - startTime - pausedTime;
+```
+
+#### 音频源边界条件处理 ✅
+- ✅ **问题**: 即使没有音频源也创建AudioContext，浪费资源
+- ✅ **修复**: 只在有音频源时创建AudioContext和GainNode
+- ✅ **UI改进**: 禁用不可用的live audio toggle，清晰显示状态
+
+**技术细节**:
+```javascript
+const hasSystemAudio = displayStream.getAudioTracks().length > 0;
+const hasMicAudio = !!micStream;
+
+// 只在有音频时创建 AudioContext
+if (hasSystemAudio || hasMicAudio) {
+  audioContext = new AudioContext();
+  // ...
+} else {
+  // 录制纯视频
+  finalStream = new MediaStream(displayStream.getVideoTracks());
+}
+
+// 禁用不可用的 toggle
+liveMicToggle.disabled = !hasMicAudio;
+liveSysToggle.disabled = !hasSystemAudio;
+```
+
+### ⚡ 其他改进
+
+- **状态重置**: 在 `resetToSetup()` 中完整重置所有timer变量
+- **错误处理**: 改进 `stopTimer()` 防止重复清理
+- **资源优化**: 不再创建不必要的 AudioContext 和 GainNode
+
+### 📝 文档
+
+- 新增 `FIXES-v2.2.0.md` - 详细修复说明
+- 更新 `CHANGELOG.md` - 版本记录
+
+---
+
 ## [2.1.1] - 2025-11-24 🚨  HOTFIX
 
 ### 🐛 Fixed - Critical Bug

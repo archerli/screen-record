@@ -99,36 +99,47 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       // 3. Setup Audio Context with Gain Nodes for dynamic control
-      audioContext = new AudioContext();
-      audioDestination = audioContext.createMediaStreamDestination();
+      // Only create if we have audio sources
+      const hasSystemAudio = displayStream.getAudioTracks().length > 0;
+      const hasMicAudio = !!micStream;
 
-      // Create gain nodes for volume control
-      systemGain = audioContext.createGain();
-      micGain = audioContext.createGain();
+      let finalStream;
 
-      // Add System Audio if available
-      if (displayStream.getAudioTracks().length > 0) {
-        systemSource = audioContext.createMediaStreamSource(
-          new MediaStream(displayStream.getAudioTracks())
-        );
-        systemSource.connect(systemGain);
-        systemGain.connect(audioDestination);
-        systemGain.gain.value = useSysAudio ? 1 : 0;
+      if (hasSystemAudio || hasMicAudio) {
+        // Create AudioContext for mixing
+        audioContext = new AudioContext();
+        audioDestination = audioContext.createMediaStreamDestination();
+
+        // Add System Audio if available
+        if (hasSystemAudio) {
+          systemSource = audioContext.createMediaStreamSource(
+            new MediaStream(displayStream.getAudioTracks())
+          );
+          systemGain = audioContext.createGain();
+          systemSource.connect(systemGain);
+          systemGain.connect(audioDestination);
+          systemGain.gain.value = useSysAudio ? 1 : 0;
+        }
+
+        // Add Mic Audio if available
+        if (hasMicAudio) {
+          micSource = audioContext.createMediaStreamSource(micStream);
+          micGain = audioContext.createGain();
+          micSource.connect(micGain);
+          micGain.connect(audioDestination);
+          micGain.gain.value = 1;
+        }
+
+        // Combine Video + Mixed Audio
+        finalStream = new MediaStream([
+          ...displayStream.getVideoTracks(),
+          ...audioDestination.stream.getAudioTracks()
+        ]);
+      } else {
+        // No audio sources, record video only
+        console.warn('Recording video only - no audio sources available');
+        finalStream = new MediaStream(displayStream.getVideoTracks());
       }
-
-      // Add Mic Audio if available
-      if (micStream) {
-        micSource = audioContext.createMediaStreamSource(micStream);
-        micSource.connect(micGain);
-        micGain.connect(audioDestination);
-        micGain.gain.value = 1;
-      }
-
-      // Combine Video + Mixed Audio
-      const finalStream = new MediaStream([
-        ...displayStream.getVideoTracks(),
-        ...audioDestination.stream.getAudioTracks()
-      ]);
 
       // 4. Start MediaRecorder
       let mimeType = 'video/webm;codecs=vp9';
@@ -192,12 +203,18 @@ document.addEventListener('DOMContentLoaded', () => {
       };
 
       mediaRecorder.start(1000);
-      startTime = Date.now(); // Record start time for duration calculation
-      pausedTime = 0; // Reset paused time for new recording
 
-      // Sync live toggles with initial settings
-      liveMicToggle.checked = useMic && !!micStream;
-      liveSysToggle.checked = useSysAudio;
+      // Initialize timer variables for new recording
+      startTime = Date.now();
+      pausedTime = 0;
+      pauseStartTime = 0;
+
+      // Sync live toggles with initial settings and availability
+      liveMicToggle.checked = useMic && hasMicAudio;
+      liveMicToggle.disabled = !hasMicAudio;  // Disable if no mic available
+
+      liveSysToggle.checked = useSysAudio && hasSystemAudio;
+      liveSysToggle.disabled = !hasSystemAudio;  // Disable if no system audio
 
       // UI Update
       showRecordingUI();
@@ -219,6 +236,10 @@ document.addEventListener('DOMContentLoaded', () => {
   function pauseRecording() {
     if (mediaRecorder && mediaRecorder.state === 'recording') {
       mediaRecorder.pause();
+
+      // Record when paused to calculate total paused time
+      pauseStartTime = Date.now();
+
       pauseBtn.classList.add('hidden');
       resumeBtn.classList.remove('hidden');
       statusText.textContent = 'Paused';
@@ -230,6 +251,13 @@ document.addEventListener('DOMContentLoaded', () => {
   function resumeRecording() {
     if (mediaRecorder && mediaRecorder.state === 'paused') {
       mediaRecorder.resume();
+
+      // Add the paused duration to total pausedTime
+      if (pauseStartTime > 0) {
+        pausedTime += Date.now() - pauseStartTime;
+        pauseStartTime = 0;
+      }
+
       resumeBtn.classList.add('hidden');
       pauseBtn.classList.remove('hidden');
       statusText.textContent = 'Recording...';
@@ -456,18 +484,31 @@ document.addEventListener('DOMContentLoaded', () => {
     setupView.classList.remove('hidden');
     previewVideo.src = '';
     finalBlob = null;
+
+    // Reset timer variables
+    startTime = null;
+    pausedTime = 0;
+    pauseStartTime = 0;
   }
 
   function startTimer() {
-    startTime = Date.now();
+    // Don't reset startTime if resuming - it should only be set once at recording start
+    if (!startTime) {
+      startTime = Date.now();
+    }
+
     timerInterval = setInterval(() => {
-      const diff = Date.now() - startTime;
-      const date = new Date(diff);
+      // Calculate elapsed time minus paused time
+      const elapsed = Date.now() - startTime - pausedTime;
+      const date = new Date(elapsed);
       timerDisplay.textContent = date.toISOString().substr(11, 8);
     }, 1000);
   }
 
   function stopTimer() {
-    clearInterval(timerInterval);
+    if (timerInterval) {
+      clearInterval(timerInterval);
+      timerInterval = null;
+    }
   }
 });

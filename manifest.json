@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "Teams Meeting Recorder",
-    "version": "2.1.1",
+    "version": "2.2.0",
     "description": "Record screen and audio (System + Mic) for Teams Meetings. Snagit-style control window.",
     "permissions": [
         "storage",
